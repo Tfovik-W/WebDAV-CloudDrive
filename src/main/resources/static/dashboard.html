@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebDAV-CloudDrive 控制台</title>
+    <!-- Vue 3 CDN -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome for Premium Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- ECharts CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.2/dist/echarts.min.js"></script>
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        cyber: {
+                            blue: '#38bdf8',
+                            purple: '#a855f7',
+                            green: '#10b981',
+                            red: '#ef4444',
+                            dark: '#0b1329',
+                            card: '#1c2541'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #0b1329;
+            background-image: radial-gradient(circle at 10% 20%, rgba(56, 189, 248, 0.08) 0%, transparent 40%),
+                              radial-gradient(circle at 90% 80%, rgba(168, 85, 247, 0.08) 0%, transparent 40%);
+            font-family: 'Segoe UI', Inter, sans-serif;
+        }
+        .glass {
+            backdrop-filter: blur(12px);
+            background-color: rgba(28, 37, 65, 0.6);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+        }
+    </style>
+</head>
+<body class="text-slate-100 min-h-screen">
+    <div id="app" v-cloak class="container mx-auto px-4 py-8">
+        
+        <!-- Top Navbar -->
+        <header class="flex justify-between items-center mb-8 pb-4 border-b border-slate-800">
+            <div class="flex items-center space-x-3">
+                <div class="p-2 bg-sky-500/10 rounded-lg border border-sky-500/20 text-sky-400">
+                    <i class="fa-solid fa-cloud-arrow-up text-2xl"></i>
+                </div>
+                <div>
+                    <h1 class="text-2xl font-bold tracking-tight bg-gradient-to-r from-sky-400 via-indigo-400 to-purple-400 bg-clip-text text-transparent">
+                        WebDAV-CloudDrive
+                    </h1>
+                    <p class="text-xs text-slate-400">高性能多云聚合引擎控制台</p>
+                </div>
+            </div>
+            <div class="flex items-center space-x-4">
+                <span class="px-3 py-1 bg-emerald-500/10 text-emerald-400 text-xs font-semibold rounded-full border border-emerald-500/20 flex items-center space-x-1.5">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                    <span>引擎在线</span>
+                </span>
+                <button @click="refreshStats" class="p-2 bg-slate-800/80 hover:bg-slate-700/80 rounded-lg text-slate-300 transition-colors">
+                    <i class="fa-solid fa-sync" :class="{'animate-spin': loading}"></i>
+                </button>
+            </div>
+        </header>
+
+        <!-- Stats Overview Row -->
+        <section class="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
+            <!-- Card 1: Active Mounts -->
+            <div class="glass p-6 rounded-xl flex items-center justify-between">
+                <div>
+                    <p class="text-xs text-slate-400 font-medium uppercase">已挂载云存储</p>
+                    <h3 class="text-3xl font-bold mt-1 text-sky-400">{{ stats.activeMountsCount }} / {{ mounts.length }}</h3>
+                </div>
+                <div class="p-3.5 bg-sky-500/10 rounded-lg text-sky-400">
+                    <i class="fa-solid fa-folder-tree text-2xl"></i>
+                </div>
+            </div>
+            <!-- Card 2: Cache Hit Rate -->
+            <div class="glass p-6 rounded-xl flex items-center justify-between">
+                <div>
+                    <p class="text-xs text-slate-400 font-medium uppercase">Caffeine 缓存命中率</p>
+                    <h3 class="text-3xl font-bold mt-1 text-purple-400">{{ formatPercent(stats.cacheHitRate) }}</h3>
+                </div>
+                <div class="p-3.5 bg-purple-500/10 rounded-lg text-purple-400">
+                    <i class="fa-solid fa-bolt text-2xl"></i>
+                </div>
+            </div>
+            <!-- Card 3: Download Rate -->
+            <div class="glass p-6 rounded-xl flex items-center justify-between">
+                <div>
+                    <p class="text-xs text-slate-400 font-medium uppercase">流式读取秒传速率</p>
+                    <h3 class="text-3xl font-bold mt-1 text-emerald-400">{{ formatSpeed(stats.downloadSpeed) }}</h3>
+                </div>
+                <div class="p-3.5 bg-emerald-500/10 rounded-lg text-emerald-400">
+                    <i class="fa-solid fa-cloud-download text-2xl"></i>
+                </div>
+            </div>
+            <!-- Card 4: Upload Rate -->
+            <div class="glass p-6 rounded-xl flex items-center justify-between">
+                <div>
+                    <p class="text-xs text-slate-400 font-medium uppercase">流式写入背压速率</p>
+                    <h3 class="text-3xl font-bold mt-1 text-amber-400">{{ formatSpeed(stats.uploadSpeed) }}</h3>
+                </div>
+                <div class="p-3.5 bg-amber-500/10 rounded-lg text-amber-400">
+                    <i class="fa-solid fa-cloud-upload text-2xl"></i>
+                </div>
+            </div>
+        </section>
+
+        <!-- Main Workspace -->
+        <main class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            <!-- Left: List of Mounts -->
+            <div class="lg:col-span-2 space-y-6">
+                <div class="glass p-6 rounded-xl">
+                    <div class="flex justify-between items-center mb-6">
+                        <h2 class="text-lg font-bold flex items-center space-x-2">
+                            <i class="fa-solid fa-network-wired text-sky-400"></i>
+                            <span>云盘映射挂载点</span>
+                        </h2>
+                        <button @click="openAddModal" class="px-4 py-2 bg-sky-500 hover:bg-sky-600 active:bg-sky-700 text-white font-medium text-xs rounded-lg flex items-center space-x-1.5 transition-colors">
+                            <i class="fa-solid fa-plus"></i>
+                            <span>添加存储驱动</span>
+                        </button>
+                    </div>
+
+                    <!-- Mount List Table -->
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="text-slate-400 text-xs border-b border-slate-800 uppercase font-medium">
+                                    <th class="py-3 px-4">名称</th>
+                                    <th class="py-3 px-4">虚拟挂载点</th>
+                                    <th class="py-3 px-4">驱动类型</th>
+                                    <th class="py-3 px-4">状态</th>
+                                    <th class="py-3 px-4 text-right">操作</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr v-for="mount in mounts" :key="mount.id" class="border-b border-slate-800/60 hover:bg-slate-800/30 text-sm">
+                                    <td class="py-4 px-4 font-semibold text-slate-200">{{ mount.name }}</td>
+                                    <td class="py-4 px-4"><span class="font-mono text-sky-400">{{ mount.mountPath }}</span></td>
+                                    <td class="py-4 px-4">
+                                        <span class="px-2 py-0.5 rounded text-xs font-semibold"
+                                              :class="mount.providerType === 'local' ? 'bg-blue-500/10 text-blue-400' : 'bg-purple-500/10 text-purple-400'">
+                                            {{ mount.providerType === 'local' ? '本地磁盘' : '阿里云盘' }}
+                                        </span>
+                                    </td>
+                                    <td class="py-4 px-4">
+                                        <span class="inline-flex items-center space-x-1" 
+                                              :class="mount.status === 'ACTIVE' ? 'text-emerald-400' : 'text-rose-400'">
+                                            <span class="w-1.5 h-1.5 rounded-full" :class="mount.status === 'ACTIVE' ? 'bg-emerald-400' : 'bg-rose-400'"></span>
+                                            <span class="text-xs">{{ mount.status }}</span>
+                                        </span>
+                                    </td>
+                                    <td class="py-4 px-4 text-right space-x-2">
+                                        <button @click="editMount(mount)" class="text-xs font-semibold px-2 py-1 bg-slate-800 hover:bg-slate-700 rounded text-slate-300 transition-colors">
+                                            编辑
+                                        </button>
+                                        <button @click="deleteMount(mount.id)" class="text-xs font-semibold px-2 py-1 bg-rose-500/10 hover:bg-rose-500/20 rounded text-rose-400 transition-colors">
+                                            卸载
+                                        </button>
+                                    </td>
+                                </tr>
+                                <tr v-if="mounts.length === 0">
+                                    <td colspan="5" class="py-8 text-center text-slate-500 text-sm">
+                                        当前无挂载点，点击右上角添加。
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- ECharts Realtime Monitor Card -->
+                <div class="glass p-6 rounded-xl">
+                    <h2 class="text-lg font-bold flex items-center space-x-2 mb-6">
+                        <i class="fa-solid fa-chart-line text-purple-400"></i>
+                        <span>实时多云吞吐量走势</span>
+                    </h2>
+                    <div id="chart" class="w-full h-64"></div>
+                </div>
+            </div>
+
+            <!-- Right: Setup Instructions & H2 Details -->
+            <div class="space-y-6">
+                <div class="glass p-6 rounded-xl space-y-4">
+                    <h2 class="text-lg font-bold flex items-center space-x-2 border-b border-slate-800 pb-3">
+                        <i class="fa-solid fa-circle-info text-amber-400"></i>
+                        <span>WebDAV 挂载向导</span>
+                    </h2>
+                    <p class="text-sm text-slate-300 leading-relaxed">
+                        核心 WebDAV 端口运行在 <span class="text-sky-400 font-bold font-mono">8080</span>。您可使用任何支持的系统挂载客户端：
+                    </p>
+                    <div class="bg-slate-950/60 p-3.5 rounded-lg border border-slate-800">
+                        <p class="text-xs text-slate-500 uppercase font-bold tracking-wider">WebDAV 访问地址</p>
+                        <p class="text-sm font-mono text-emerald-400 mt-1 select-all">http://localhost:8080/</p>
+                    </div>
+                    <ul class="text-xs space-y-2.5 text-slate-400">
+                        <li class="flex items-start space-x-2">
+                            <span class="w-1.5 h-1.5 rounded-full bg-slate-500 mt-1.5"></span>
+                            <span><strong>Mac Finder</strong>: 按下 <code>Cmd + K</code> 输入上述地址，以<strong>访客 (Guest)</strong>身份挂载。</span>
+                        </li>
+                        <li class="flex items-start space-x-2">
+                            <span class="w-1.5 h-1.5 rounded-full bg-slate-500 mt-1.5"></span>
+                            <span><strong>RaiDrive (Windows)</strong>: 添加 NAS -> WebDAV，去掉 SSL 勾选，输入端口并匿名连接。</span>
+                        </li>
+                        <li class="flex items-start space-x-2">
+                            <span class="w-1.5 h-1.5 rounded-full bg-slate-500 mt-1.5"></span>
+                            <span><strong>嵌入式数据库</strong>: 后端已集成轻量 H2，可通过访问 <a href="/h2-console" target="_blank" class="text-sky-400 hover:underline">H2控制台 (port 8081)</a> 进行表数据查询。</span>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+        </main>
+
+        <!-- Edit/Add Modal Overlay -->
+        <div v-if="showModal" class="fixed inset-0 bg-black/70 backdrop-blur-sm flex justify-center items-center z-50 p-4">
+            <div class="glass w-full max-w-lg rounded-xl overflow-hidden shadow-2xl">
+                <div class="px-6 py-4 border-b border-slate-800 flex justify-between items-center bg-slate-900/40">
+                    <h3 class="text-lg font-bold">{{ isEdit ? '编辑存储驱动' : '新增存储驱动' }}</h3>
+                    <button @click="showModal = false" class="text-slate-400 hover:text-slate-200">
+                        <i class="fa-solid fa-times text-lg"></i>
+                    </button>
+                </div>
+                <form @submit.prevent="saveMount" class="p-6 space-y-4">
+                    <!-- Basic Fields -->
+                    <div>
+                        <label class="block text-xs text-slate-400 font-bold uppercase mb-1">名称</label>
+                        <input v-model="form.name" type="text" required class="w-full bg-slate-950 border border-slate-800 hover:border-slate-700 focus:border-sky-500 focus:outline-none rounded px-3 py-2 text-sm text-slate-100" placeholder="如: 我的本地网盘">
+                    </div>
+                    
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-xs text-slate-400 font-bold uppercase mb-1">挂载路径前缀</label>
+                            <input v-model="form.mountPath" type="text" required class="w-full bg-slate-950 border border-slate-800 hover:border-slate-700 focus:border-sky-500 focus:outline-none rounded px-3 py-2 text-sm text-slate-100" placeholder="如: /local">
+                        </div>
+                        <div>
+                            <label class="block text-xs text-slate-400 font-bold uppercase mb-1">驱动类型</label>
+                            <select v-model="form.providerType" class="w-full bg-slate-950 border border-slate-800 hover:border-slate-700 focus:border-sky-500 focus:outline-none rounded px-3 py-2 text-sm text-slate-100">
+                                <option value="local">本地磁盘</option>
+                                <option value="aliyun">阿里云盘</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Config details depending on providerType -->
+                    <div class="border-t border-slate-800/80 pt-4 mt-2">
+                        <h4 class="text-xs text-slate-400 font-bold uppercase mb-3">驱动配置细节</h4>
+                        
+                        <!-- Local Drive Config -->
+                        <div v-if="form.providerType === 'local'" class="space-y-3">
+                            <div>
+                                <label class="block text-xs text-slate-500 mb-1">真实物理映射目录 (rootDir)</label>
+                                <input v-model="configLocal.rootDir" type="text" required class="w-full bg-slate-950 border border-slate-800 hover:border-slate-700 focus:border-sky-500 focus:outline-none rounded px-3 py-2 text-sm font-mono text-slate-200" placeholder="e:/study/code/WebDAV-CloudDrive/mounted_root">
+                            </div>
+                        </div>
+
+                        <!-- Aliyun Drive Config -->
+                        <div v-if="form.providerType === 'aliyun'" class="space-y-3">
+                            <div class="grid grid-cols-2 gap-4">
+                                <div>
+                                    <label class="block text-xs text-slate-500 mb-1">Client ID</label>
+                                    <input v-model="configAliyun.clientId" type="text" class="w-full bg-slate-950 border border-slate-800 hover:border-slate-700 focus:border-sky-500 focus:outline-none rounded px-3 py-2 text-sm text-slate-200" placeholder="your-client-id">
+                                </div>
+                                <div>
+                                    <label class="block text-xs text-slate-500 mb-1">Client Secret</label>
+                                    <input v-model="configAliyun.clientSecret" type="text" class="w-full bg-slate-950 border border-slate-800 hover:border-slate-700 focus:border-sky-500 focus:outline-none rounded px-3 py-2 text-sm text-slate-200" placeholder="your-client-secret">
+                                </div>
+                            </div>
+                            <div>
+                                <label class="block text-xs text-slate-500 mb-1">Refresh Token (非常重要)</label>
+                                <input v-model="configAliyun.refreshToken" type="text" required class="w-full bg-slate-950 border border-slate-800 hover:border-slate-700 focus:border-sky-500 focus:outline-none rounded px-3 py-2 text-sm font-mono text-slate-200" placeholder="输入您的阿里云盘 Open API Refresh Token">
+                            </div>
+                            <div>
+                                <label class="block text-xs text-slate-500 mb-1">默认 Drive ID (可选)</label>
+                                <input v-model="configAliyun.driveId" type="text" class="w-full bg-slate-950 border border-slate-800 hover:border-slate-700 focus:border-sky-500 focus:outline-none rounded px-3 py-2 text-sm text-slate-200" placeholder="留空则获取默认主盘 ID">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Submit -->
+                    <div class="flex justify-end space-x-3 border-t border-slate-800/80 pt-4 mt-6">
+                        <button type="button" @click="showModal = false" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-medium rounded-lg transition-colors">
+                            取消
+                        </button>
+                        <button type="submit" class="px-5 py-2 bg-sky-500 hover:bg-sky-600 active:bg-sky-700 text-white text-sm font-medium rounded-lg transition-colors">
+                            保存并挂载
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- Script Block -->
+    <script>
+        const { createApp, ref, reactive, onMounted } = Vue;
+
+        createApp({
+            setup() {
+                const mounts = ref([]);
+                const showModal = ref(false);
+                const isEdit = ref(false);
+                const loading = ref(false);
+                
+                const stats = reactive({
+                    activeMountsCount: 0,
+                    cacheHitRate: 0,
+                    downloadSpeed: 0,
+                    uploadSpeed: 0,
+                    storageUsedGb: 0,
+                    storageTotalGb: 1024,
+                    trafficHistory: [0, 0, 0, 0, 0, 0, 0]
+                });
+
+                const form = reactive({
+                    id: null,
+                    name: '',
+                    mountPath: '',
+                    providerType: 'local'
+                });
+
+                const configLocal = reactive({
+                    rootDir: 'e:/study/code/WebDAV-CloudDrive/mounted_root'
+                });
+
+                const configAliyun = reactive({
+                    clientId: '',
+                    clientSecret: '',
+                    refreshToken: '',
+                    driveId: ''
+                });
+
+                let chart = null;
+
+                const getBaseUrl = () => {
+                    return '/api/mounts';
+                };
+
+                const fetchMounts = async () => {
+                    try {
+                        const res = await fetch(getBaseUrl());
+                        mounts.value = await res.json();
+                    } catch (e) {
+                        console.error('无法获取挂载配置', e);
+                    }
+                };
+
+                const fetchStats = async () => {
+                    try {
+                        loading.value = true;
+                        const res = await fetch(`${getBaseUrl()}/stats`);
+                        const data = await res.json();
+                        Object.assign(stats, data);
+                        updateChart();
+                    } catch (e) {
+                        console.error('无法加载服务器监控统计', e);
+                    } finally {
+                        loading.value = false;
+                    }
+                };
+
+                const openAddModal = () => {
+                    isEdit.value = false;
+                    form.id = null;
+                    form.name = '';
+                    form.mountPath = '';
+                    form.providerType = 'local';
+                    configLocal.rootDir = 'e:/study/code/WebDAV-CloudDrive/mounted_root';
+                    configAliyun.clientId = '';
+                    configAliyun.clientSecret = '';
+                    configAliyun.refreshToken = '';
+                    configAliyun.driveId = '';
+                    showModal.value = true;
+                };
+
+                const editMount = (mount) => {
+                    isEdit.value = true;
+                    form.id = mount.id;
+                    form.name = mount.name;
+                    form.mountPath = mount.mountPath;
+                    form.providerType = mount.providerType;
+                    
+                    const config = JSON.parse(mount.configJson);
+                    if (mount.providerType === 'local') {
+                        configLocal.rootDir = config.rootDir;
+                    } else if (mount.providerType === 'aliyun') {
+                        configAliyun.clientId = config.clientId || '';
+                        configAliyun.clientSecret = config.clientSecret || '';
+                        configAliyun.refreshToken = config.refreshToken || '';
+                        configAliyun.driveId = config.driveId || '';
+                    }
+                    showModal.value = true;
+                };
+
+                const saveMount = async () => {
+                    const configJson = form.providerType === 'local' 
+                        ? JSON.stringify(configLocal)
+                        : JSON.stringify(configAliyun);
+
+                    const payload = {
+                        name: form.name,
+                        mountPath: form.mountPath,
+                        providerType: form.providerType,
+                        configJson: configJson
+                    };
+
+                    try {
+                        let res;
+                        if (isEdit.value) {
+                            res = await fetch(`${getBaseUrl()}/${form.id}`, {
+                                method: 'PUT',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify(payload)
+                            });
+                        } else {
+                            res = await fetch(getBaseUrl(), {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify(payload)
+                            });
+                        }
+
+                        if (res.ok) {
+                            showModal.value = false;
+                            fetchMounts();
+                            fetchStats();
+                        } else {
+                            alert('保存失败，请检查配置参数是否正确！');
+                        }
+                    } catch (e) {
+                        alert('连接服务器异常，无法保存！');
+                    }
+                };
+
+                const deleteMount = async (id) => {
+                    if (!confirm('确定要卸载此云盘驱动吗？这不会删除物理数据。')) return;
+                    try {
+                        const res = await fetch(`${getBaseUrl()}/${id}`, {
+                            method: 'DELETE'
+                        });
+                        if (res.ok) {
+                            fetchMounts();
+                            fetchStats();
+                        }
+                    } catch (e) {
+                        console.error(e);
+                    }
+                };
+
+                // Formatter Utils
+                const formatPercent = (v) => v ? v.toFixed(1) + '%' : '0.0%';
+                const formatSpeed = (v) => v ? v.toFixed(1) + ' MB/s' : '0.0 MB/s';
+
+                const initChart = () => {
+                    const chartDom = document.getElementById('chart');
+                    chart = echarts.init(chartDom, 'dark');
+                    updateChart();
+                };
+
+                const updateChart = () => {
+                    if (!chart) return;
+                    const option = {
+                        backgroundColor: 'transparent',
+                        tooltip: { trigger: 'axis' },
+                        grid: { left: '3%', right: '4%', bottom: '3%', containLabel: true },
+                        xAxis: {
+                            type: 'category',
+                            boundaryGap: false,
+                            data: ['10s前', '8s前', '6s前', '4s前', '2s前', '现在'],
+                            axisLine: { lineStyle: { color: '#475569' } }
+                        },
+                        yAxis: {
+                            type: 'value',
+                            axisLabel: { formatter: '{value} MB/s' },
+                            axisLine: { lineStyle: { color: '#475569' } },
+                            splitLine: { lineStyle: { color: '#1e293b' } }
+                        },
+                        series: [{
+                            name: '吞吐量速率',
+                            type: 'line',
+                            smooth: true,
+                            data: stats.trafficHistory,
+                            areaStyle: {
+                                color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                                    { offset: 0, color: 'rgba(56, 189, 248, 0.4)' },
+                                    { offset: 1, color: 'rgba(56, 189, 248, 0.0)' }
+                                ])
+                            },
+                            itemStyle: { color: '#38bdf8' },
+                            lineStyle: { width: 3 }
+                        }]
+                    };
+                    chart.setOption(option);
+                };
+
+                onMounted(() => {
+                    fetchMounts();
+                    fetchStats();
+                    initChart();
+
+                    // 每隔 5 秒定时拉取统计信息以支持实时折线图更新
+                    setInterval(fetchStats, 5000);
+                });
+
+                return {
+                    mounts,
+                    showModal,
+                    isEdit,
+                    loading,
+                    stats,
+                    form,
+                    configLocal,
+                    configAliyun,
+                    openAddModal,
+                    editMount,
+                    saveMount,
+                    deleteMount,
+                    formatPercent,
+                    formatSpeed,
+                    refreshStats: fetchStats
+                };
+            }
+        });
+    </script>
+</body>
+</html>
